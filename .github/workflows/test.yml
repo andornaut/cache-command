@@ -68,7 +68,12 @@ jobs:
               bash -n tests/container/check
               bash -n tests/container/stock
               sh -n tests/container/check
-              ./tests/test_cache_command --interleaved
               ./tests/test_cache_command
+              rm -rf /scratch/install /scratch/home
+              mkdir -p /scratch/home
+              HOME=/scratch/home make install DESTDIR=/scratch/install
+              test -x /scratch/install/scratch/home/.local/bin/cache-command
+              HOME=/scratch/home make uninstall DESTDIR=/scratch/install
+              test ! -e /scratch/install/scratch/home/.local/bin/cache-command
           '
           stock_finish

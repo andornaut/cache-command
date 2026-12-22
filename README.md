@@ -13,10 +13,16 @@ returns the same on subsequent invocations.
 On a cache miss, COMMAND's output is captured to the cache and then replayed, so it is **not** streamed
 live: nothing is printed until COMMAND exits. Cache hits replay the stored output immediately.
 
-Concurrent invocations of the same COMMAND are safe: each run executes independently in a private
-temporary directory, and the result is published into the cache with a single atomic rename. (If a run
-is `SIGKILL`ed while publishing, a `<cache>.lock` directory may be left behind, which blocks cache
-updates for that COMMAND until it is removed, e.g. with `-r`.)
+Concurrent cache misses are safe: each run executes independently in a private temporary directory,
+and the result is published into the cache with a single atomic rename. Do not expire, purge, or remove
+an entry concurrently with a cache hit: doing so can remove files before the hit finishes replaying them.
+(If a run is `SIGKILL`ed while publishing, a `<cache>.lock` directory may be left behind, which blocks
+cache updates for that COMMAND until it is removed, e.g. with `-r`.)
+
+The cache key hashes only COMMAND's argument vector. The working directory, environment, standard input,
+executable contents, and external state are not included. Use `-e` or `-p` when any of these can change
+the result. stdout and stderr are stored separately and replayed stdout first, so their original
+interleaving is not preserved.
 
 ```bash
 $ echo -e '#!/bin/bash\n echo stdout; sleep 5; echo stderr >&2; exit 1' > five-seconds
@@ -41,23 +47,36 @@ stderr
 Exit code: 1
 ```
 
-**Note** that `cache-command` should not be used to run programs that output sensitive information.
+The default cache base is `${XDG_RUNTIME_DIR}/cache-command`, `${XDG_CACHE_HOME}/cache-command`, or
+`${HOME}/.cache/cache-command`, using the first variable that is set. The default base must be owned by
+you, must not be a symlink, and is set to mode `700`. Cache files are owner-only. A custom `-b PATH`
+should also be private if the command outputs sensitive information.
 
 Inspired by [this StackOverflow answer](https://unix.stackexchange.com/a/334568).
 
 ## Requirements
 
 * [bash](https://www.gnu.org/software/bash/) (tested with v4.4.19)
-* Coreutils (GNU on Linux, BSD on macOS):
-  * [mktemp](https://linux.die.net/man/1/mktemp)
-  * [sha256sum](https://linux.die.net/man/1/sha256sum)
-  * [stat](https://linux.die.net/man/1/stat)
+* Coreutils or compatible BSD utilities: `basename`, `cat`, `chmod`, `date`,
+  [mkdir](https://linux.die.net/man/1/mkdir), [mktemp](https://linux.die.net/man/1/mktemp), `mv`, `rm`,
+  [stat](https://linux.die.net/man/1/stat), and either [sha256sum](https://linux.die.net/man/1/sha256sum)
+  or `shasum`. The script uses `sha256sum` when available and falls back to `shasum -a 256`, which is
+  included with macOS.
 
 ## Installation
 
 ```bash
 make install
 ```
+
+This installs to `${HOME}/.local/bin` without `sudo`. Ensure that directory is on your `PATH`.
+For a system-wide installation, run:
+
+```bash
+make install PREFIX=/usr/local SUDO=sudo
+```
+
+Use the same `PREFIX` and `SUDO` values with `make uninstall`. `DESTDIR` is supported for staged installs.
 
 ## Usage
 
@@ -68,11 +87,11 @@ Usage: cache-command [-b PATH] [-e SECONDS] [-h] [-p] [-r] [-v] -- COMMAND
 
 Option | Description
 --- | ---
-`-b PATH` | Base directory for the cache (default: `${XDG_RUNTIME_DIR:-/tmp}/cache-command`)
+`-b PATH` | Base directory for the cache (default: see above)
 `-e SECONDS` | Cache expiration in seconds
 `-h` | Print help text
-`-p` | Purge the cache for a particular command
-`-r` | Remove the base directory (and any caches that it contains)
+`-p` | Purge the cache for a particular command; cannot be combined with `-r`
+`-r` | Remove the base directory; cannot be combined with `-p` or `COMMAND`
 `-v` | Print verbose output to aid with debugging
 
 ## Development

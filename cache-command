@@ -7,7 +7,8 @@ function usage() {
     echo '[-b PATH] [-e SECONDS] [-h] [-p] [-r] [-v] -- COMMAND'
 }
 
-baseDir="${XDG_RUNTIME_DIR:-/tmp}/cache-command"
+baseDir=
+defaultBase=true
 expirationInSeconds=
 purge=false
 remove=false
@@ -18,6 +19,7 @@ while getopts 'b:e:hprv' c; do
     case $c in
         b)
             baseDir="$OPTARG"
+            defaultBase=false
             ;;
         e)
             expirationInSeconds="$OPTARG"
@@ -44,6 +46,19 @@ done
 
 shift $((OPTIND-1))
 
+if [[ "${defaultBase}" = true ]]; then
+    if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+        baseDir="${XDG_RUNTIME_DIR}/cache-command"
+    elif [[ -n "${XDG_CACHE_HOME:-}" ]]; then
+        baseDir="${XDG_CACHE_HOME}/cache-command"
+    elif [[ -n "${HOME:-}" ]]; then
+        baseDir="${HOME}/.cache/cache-command"
+    else
+        echo "Error: set XDG_RUNTIME_DIR, XDG_CACHE_HOME, or HOME, or pass -b PATH" >&2
+        exit 1
+    fi
+fi
+
 # Validate options before they are used (e.g. before -r runs `rm -rf "${baseDir}"`).
 if [[ -z "${baseDir}" || "${baseDir}" = / ]]; then
     echo "Error: -b PATH must be a non-empty path other than /" >&2
@@ -53,8 +68,16 @@ if [[ -n "${expirationInSeconds}" && ! "${expirationInSeconds}" =~ ^[0-9]+$ ]]; 
     echo "Error: -e SECONDS must be a non-negative integer" >&2
     exit 1
 fi
+if [[ "${purge}" = true && "${remove}" = true ]]; then
+    echo "Error: -p and -r cannot be used together" >&2
+    exit 1
+fi
+if [[ "${remove}" = true && $# -gt 0 ]]; then
+    echo "Error: -r does not accept COMMAND" >&2
+    exit 1
+fi
 
-# Remove ${baseDir} before validating the COMMAND argument, because the latter is moot in this case
+# Remove the base directory without requiring COMMAND.
 if [[ "${remove}" = true ]]; then
     [[ "${verbose}" = false ]] || echo "Removing base directory: ${baseDir}"
     # An array so that an empty flag list expands to no argument at all.
@@ -70,8 +93,17 @@ if [[ $# -eq 0 ]]; then
 fi
 
 # Hash the command (NUL-delimited to preserve argument boundaries) into a cache key.
-# sha256sum appends " -", which the trailing strip removes.
-key="$(printf '%s\0' "$@" | sha256sum)"
+# sha256sum and shasum append " -", which the trailing strip removes.
+hashCommand=(sha256sum)
+if ! command -v sha256sum >/dev/null 2>&1; then
+    if command -v shasum >/dev/null 2>&1; then
+        hashCommand=(shasum -a 256)
+    else
+        echo "Error: sha256sum or shasum is required" >&2
+        exit 1
+    fi
+fi
+key="$(printf '%s\0' "$@" | "${hashCommand[@]}")"
 key=${key%% *}
 cacheDir="${baseDir}/${key}"
 
@@ -93,14 +125,24 @@ function removeCacheDir() {
     rm -fr "${verboseFlag[@]}" "${cacheDir}"
 }
 
+exitCodePath="${cacheDir}/exit-code"
+errPath="${cacheDir}/stderr"
+outPath="${cacheDir}/stdout"
+
+umask 077
+if [[ "${defaultBase}" = true ]]; then
+    mkdir -p "${baseDir}"
+    if [[ -L "${baseDir}" || ! -O "${baseDir}" ]]; then
+        echo "Error: default cache base must be owned by you and not a symlink: ${baseDir}" >&2
+        exit 1
+    fi
+    chmod 700 "${baseDir}"
+fi
+
 if [[ "${purge}" = true ]]; then
     removeCacheDir
     exit
 fi
-
-exitCodePath="${cacheDir}/exit-code"
-errPath="${cacheDir}/stderr"
-outPath="${cacheDir}/stdout"
 
 function cacheAge() {
     # GNU `stat -c` vs BSD `stat -f`; both report the modification time.
@@ -126,8 +168,9 @@ fi
 # directory (via mktemp), so concurrent runs of the same COMMAND never write to each
 # other's files. Files are owner-only because the output may be sensitive. The temp
 # directory (and the publish lock, once held) is cleaned up on any exit or signal.
-umask 077
-mkdir -p "${baseDir}"
+if [[ "${defaultBase}" = false ]]; then
+    mkdir -p "${baseDir}"
+fi
 tmpDir="$(mktemp -d "${baseDir}/.tmp.XXXXXXXXXX")"
 lockDir=
 trap 'rm -rf "${tmpDir}" ${lockDir:+"${lockDir}"}' EXIT

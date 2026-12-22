@@ -130,6 +130,69 @@ COMMAND
     printf '%s\n' 'PASS: completed cache stays readable during overlapping publication'
 )
 
+argument_boundaries() {
+    local base=${suite}/arguments-cache
+    local cache_command=(bash -c 'printf "argc=%s" "$#"; printf "<%s>" "$@"' sh)
+    expect_rc 0 "${program}" -b "${base}" -- "${cache_command[@]}" "a b" c
+    assert_equal 'single argument containing a space' 'argc=2<a b><c>' "$(cat "${suite}/out")"
+    expect_rc 0 "${program}" -b "${base}" -- "${cache_command[@]}" a "b c"
+    assert_equal 'different argument boundaries use a different cache key' 'argc=2<a><b c>' "$(cat "${suite}/out")"
+    expect_rc 0 "${program}" -b "${base}" -- "${cache_command[@]}" '' ' ' '*'
+    assert_equal 'empty, whitespace and glob arguments round-trip' 'argc=3<>< ><*>' "$(cat "${suite}/out")"
+    printf '%s\n' 'PASS: argument boundaries, empty arguments, whitespace and glob characters'
+}
+
+default_base() {
+    local home=${suite}/default-home xdg=${suite}/xdg-cache runtime=${suite}/runtime
+    local custom=${suite}/custom-cache symlink_home=${suite}/symlink-home target=${suite}/symlink-target mode
+    mkdir -p "${home}/.cache/cache-command" "${xdg}" "${runtime}"
+    chmod 755 "${home}/.cache/cache-command"
+    expect_rc 0 env -u XDG_RUNTIME_DIR -u XDG_CACHE_HOME HOME="${home}" "${program}" -- bash -c 'printf home'
+    assert_equal 'HOME default stdout' home "$(cat "${suite}/out")"
+    [[ -d ${home}/.cache/cache-command ]] || fail 'HOME default cache base was not created'
+    mode=$(stat -c %a "${home}/.cache/cache-command" 2>/dev/null || stat -f %Lp "${home}/.cache/cache-command")
+    assert_equal 'default cache base is private' 700 "${mode}"
+
+    expect_rc 0 env -u XDG_RUNTIME_DIR HOME="${home}" XDG_CACHE_HOME="${xdg}" "${program}" -- bash -c 'printf xdg'
+    [[ -d ${xdg}/cache-command ]] || fail 'XDG_CACHE_HOME did not take precedence over HOME'
+    expect_rc 0 env HOME="${home}" XDG_CACHE_HOME="${xdg}" XDG_RUNTIME_DIR="${runtime}" "${program}" -- bash -c 'printf runtime'
+    [[ -d ${runtime}/cache-command ]] || fail 'XDG_RUNTIME_DIR did not take precedence'
+
+    expect_rc 1 env -u XDG_RUNTIME_DIR -u XDG_CACHE_HOME -u HOME "${program}" -- true
+    expect_rc 0 env -u XDG_RUNTIME_DIR -u XDG_CACHE_HOME -u HOME "${program}" -b "${custom}" -- true
+
+    mkdir -p "${symlink_home}/.cache" "${target}"
+    ln -s "${target}" "${symlink_home}/.cache/cache-command"
+    expect_rc 1 env -u XDG_RUNTIME_DIR -u XDG_CACHE_HOME HOME="${symlink_home}" "${program}" -- true
+    printf '%s\n' 'PASS: safe default base precedence, permissions, symlink refusal and explicit -b without HOME'
+}
+
+hash_fallback() {
+    local base=${suite}/hash-cache bin=${suite}/hash-bin marker=${suite}/hash-executions tool real_sha
+    mkdir "${bin}"
+    for tool in bash basename cat chmod date mkdir mktemp mv rm stat; do
+        ln -s "$(command -v "${tool}")" "${bin}/${tool}"
+    done
+    real_sha=$(command -v sha256sum)
+    cat > "${bin}/shasum" <<EOF
+#!/bin/bash
+if [[ \${1:-} != -a || \${2:-} != 256 ]]; then
+    exit 2
+fi
+shift 2
+exec "${real_sha}" "\$@"
+EOF
+    chmod +x "${bin}/shasum"
+    # The positional parameter is expanded by the command's child shell.
+    # shellcheck disable=SC2016
+    local cache_command=(bash -c 'printf "run\n" >> "$1"; printf fallback' sh "${marker}")
+    expect_rc 0 env PATH="${bin}" "${program}" -b "${base}" -- "${cache_command[@]}"
+    assert_equal 'shasum fallback stdout' fallback "$(cat "${suite}/out")"
+    expect_rc 0 env PATH="${bin}" "${program}" -b "${base}" -- "${cache_command[@]}"
+    assert_equal 'shasum fallback reuses cache' 1 "$(wc -l < "${marker}" | tr -d ' ')"
+    printf '%s\n' 'PASS: shasum fallback hashes and replays the cache without sha256sum'
+}
+
 options_and_hits() {
     local base=${suite}/options-cache marker=${suite}/executions
     # The positional parameter is expanded by the command's child shell.
@@ -146,6 +209,11 @@ options_and_hits() {
     assert_equal 'expiration executes command again' 2 "$(wc -l < "${marker}" | tr -d ' ')"
     expect_rc 0 "${program}" -b "${base}" -p -- "${cache_command[@]}"
     assert_equal 'purge removes the cached entry' 0 "$(find "${base}" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+    expect_rc 1 "${program}" -b "${base}" -p -r -- "${cache_command[@]}"
+    [[ -d ${base} ]] || fail 'conflicting purge and remove deleted the base'
+    expect_rc 1 "${program}" -b "${base}" -r -- "${cache_command[@]}"
+    [[ -d ${base} ]] || fail 'remove with COMMAND deleted the base'
+    assert_equal 'rejected remove does not execute COMMAND' 2 "$(wc -l < "${marker}" | tr -d ' ')"
     expect_rc 0 "${program}" -b "${base}" -r
     [[ ! -e ${base} ]] || fail 'remove leaves the cache base'
     expect_rc 1 "${program}" -b '' -r
@@ -186,7 +254,7 @@ concurrent_calls() {
 }
 
 case ${1:-all} in
-    all) interleaved_publication; options_and_hits; concurrent_calls ;;
+    all) interleaved_publication; argument_boundaries; default_base; hash_fallback; options_and_hits; concurrent_calls ;;
     --interleaved) interleaved_publication ;;
     *) printf 'Unknown test selection: %s\n' "$1" >&2; exit 2 ;;
 esac
