@@ -75,5 +75,11 @@ jobs:
               test -x /scratch/install/scratch/home/.local/bin/cache-command
               HOME=/scratch/home make uninstall DESTDIR=/scratch/install
               test ! -e /scratch/install/scratch/home/.local/bin/cache-command
+              if env -u HOME make -n install > /scratch/home-unset.log 2>&1; then
+                  echo "install without HOME unexpectedly succeeded" >&2
+                  exit 1
+              fi
+              grep -q "HOME is not set" /scratch/home-unset.log
+              env -u HOME make -n install PREFIX=/usr/local > /dev/null
           '
           stock_finish

@@ -168,19 +168,19 @@ default_base() {
 }
 
 hash_fallback() {
-    local base=${suite}/hash-cache bin=${suite}/hash-bin marker=${suite}/hash-executions tool real_sha
+    local base=${suite}/hash-cache bin=${suite}/hash-bin marker=${suite}/hash-executions tool
     mkdir "${bin}"
     for tool in bash basename cat chmod date mkdir mktemp mv rm stat; do
         ln -s "$(command -v "${tool}")" "${bin}/${tool}"
     done
-    real_sha=$(command -v sha256sum)
-    cat > "${bin}/shasum" <<EOF
+    cat > "${bin}/shasum" <<'EOF'
 #!/bin/bash
-if [[ \${1:-} != -a || \${2:-} != 256 ]]; then
+set -euo pipefail
+if [[ $# -ne 2 || ${1:-} != -a || ${2:-} != 256 ]]; then
     exit 2
 fi
-shift 2
-exec "${real_sha}" "\$@"
+cat >/dev/null
+printf '%s  -\n' '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 EOF
     chmod +x "${bin}/shasum"
     # The positional parameter is expanded by the command's child shell.

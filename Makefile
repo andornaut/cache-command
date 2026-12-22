@@ -1,4 +1,5 @@
-PREFIX    ?= $(HOME)/.local
+# Do not turn an unset HOME into the root-relative path /.local.
+PREFIX    ?= $(if $(strip $(HOME)),$(HOME)/.local,$(error HOME is not set; set PREFIX explicitly))
 BINPREFIX ?= $(PREFIX)/bin
 SUDO      ?=
 TARGETS = cache-command
