@@ -96,7 +96,7 @@ Usage: cache-command [-b PATH] [-e SECONDS] [-h] [-p] [-r] [-v] -- COMMAND
 
 ## Development
 
-Run `make check` with Docker to check shell scripts and Markdown.
+Run `make check` with Docker to check shell scripts, Markdown and Prettier formatting.
 The native command `./tests/test_cache_command` checks cache behavior, including overlapping publication and concurrent calls.
 `./tests/test_cache_command --interleaved` runs the publication check alone.
 No build check is declared.
