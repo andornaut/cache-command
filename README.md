@@ -56,8 +56,8 @@ Inspired by [this StackOverflow answer](https://unix.stackexchange.com/a/334568)
 
 ## Requirements
 
-* [bash](https://www.gnu.org/software/bash/) (tested with v4.4.19)
-* Coreutils or compatible BSD utilities: `basename`, `cat`, `chmod`, `date`,
+- [bash](https://www.gnu.org/software/bash/) (tested with v4.4.19)
+- Coreutils or compatible BSD utilities: `basename`, `cat`, `chmod`, `date`,
   [mkdir](https://linux.die.net/man/1/mkdir), [mktemp](https://linux.die.net/man/1/mktemp), `mv`, `rm`,
   [stat](https://linux.die.net/man/1/stat), and either [sha256sum](https://linux.die.net/man/1/sha256sum)
   or `shasum`. The script uses `sha256sum` when available and falls back to `shasum -a 256`, which is
@@ -85,14 +85,14 @@ $ ./cache-command -h
 Usage: cache-command [-b PATH] [-e SECONDS] [-h] [-p] [-r] [-v] -- COMMAND
 ```
 
-Option | Description
---- | ---
-`-b PATH` | Base directory for the cache (default: see above)
-`-e SECONDS` | Cache expiration in seconds
-`-h` | Print help text
-`-p` | Purge the cache for a particular command; cannot be combined with `-r`
-`-r` | Remove the base directory; cannot be combined with `-p` or `COMMAND`
-`-v` | Print verbose output to aid with debugging
+| Option       | Description                                                            |
+| ------------ | ---------------------------------------------------------------------- |
+| `-b PATH`    | Base directory for the cache (default: see above)                      |
+| `-e SECONDS` | Cache expiration in seconds                                            |
+| `-h`         | Print help text                                                        |
+| `-p`         | Purge the cache for a particular command; cannot be combined with `-r` |
+| `-r`         | Remove the base directory; cannot be combined with `-p` or `COMMAND`   |
+| `-v`         | Print verbose output to aid with debugging                             |
 
 ## Development
 
