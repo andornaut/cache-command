@@ -17,7 +17,7 @@ install:
 uninstall:
 	for target in $(TARGETS); do $(SUDO) rm -f "$(DESTDIR)$(BINPREFIX)/$${target}"; done
 
-MARKDOWN_IMAGE := node:24.24.0
+MARKDOWN_IMAGE := node:26.15.1
 SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0
 
 export MARKDOWN_IMAGE SHELLCHECK_IMAGE
